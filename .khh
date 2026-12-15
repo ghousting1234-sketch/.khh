@@ -3,7 +3,7 @@
 -- Base estrutural reutilizada de NEXUS HUB
 -- Creditos da base original: Angel e PH
 -- Adaptacao NDS: JOVIZEIRA AI
--- v2.0 | Scanner somente leitura
+-- v6.0 | Scanner otimizado + assistencia inteligente para veiculos e tools
 --=====================================================================
 
 -- NOTA SOBRE A KEY:
@@ -65,9 +65,10 @@ local function FitSize(w, h)
     pcall(function()
         vp = Workspace.CurrentCamera.ViewportSize
     end)
+    local minW, minH = 240, 190
     return UDim2.fromOffset(
-        math.floor(math.clamp(w, 300, math.max(300, vp.X * 0.92))),
-        math.floor(math.clamp(h, 220, math.max(220, vp.Y * 0.85)))
+        math.floor(math.clamp(w, minW, math.max(minW, vp.X * 0.92))),
+        math.floor(math.clamp(h, minH, math.max(minH, vp.Y * 0.85)))
     )
 end
 
@@ -236,6 +237,141 @@ local function RemoveKeyBlur()
     end)
 end
 
+-- [4] Fundo visual original da NEXUS HUB
+-- Asset preservado da Source enviada pelo usuario.
+local Log
+local NEXUS_IMG = "rbxassetid://6031091004"
+local NexusBgThread = nil
+local NexusBgs = {}
+
+local function IsWindUiGui(gui)
+    return gui and gui:IsA("ScreenGui") and (gui.Name == "WindUI" or string.find(gui.Name, "WindUI", 1, true) ~= nil)
+end
+
+local function ApplyJovizeiraBackground()
+    if NexusBgThread then pcall(task.cancel, NexusBgThread) end
+    NexusBgThread = task.spawn(function()
+        local function parents()
+            local out = {}
+            pcall(function() table.insert(out, CoreGui) end)
+            pcall(function() table.insert(out, PlayerGui) end)
+            pcall(function() if gethui then local h = gethui(); if h then table.insert(out, h) end end end)
+            return out
+        end
+        local function decorate(gui)
+            if not gui or not gui.Parent then return end
+            local vp = Vector2.new(1920, 1080)
+            pcall(function() vp = Workspace.CurrentCamera.ViewportSize end)
+            local root, areaMax = nil, 0
+            for _, obj in ipairs(gui:GetDescendants()) do
+                if (obj:IsA("Frame") or obj:IsA("CanvasGroup")) and obj.Visible then
+                    local a = obj.AbsoluteSize
+                    local pos = obj.AbsolutePosition
+                    if a.X >= 300 and a.Y >= 250 and a.X <= vp.X * 0.95 and a.Y <= vp.Y * 0.95 and pos.X >= 0 and pos.Y >= 0 then
+                        local area = a.X * a.Y
+                        if area > areaMax then root, areaMax = obj, area end
+                    end
+                end
+            end
+            if not root then return end
+            local rootPos = root.AbsolutePosition
+            local panel, panelArea = nil, 0
+            for _, obj in ipairs(root:GetDescendants()) do
+                if (obj:IsA("Frame") or obj:IsA("CanvasGroup") or obj:IsA("ScrollingFrame")) and obj.Visible then
+                    local pos, a = obj.AbsolutePosition, obj.AbsoluteSize
+                    if pos.X >= rootPos.X + 90 and a.X >= 180 and a.Y >= 140 and a.X <= vp.X * 0.95 and a.Y <= vp.Y * 0.95 then
+                        local area = a.X * a.Y
+                        if area > panelArea then panel, panelArea = obj, area end
+                    end
+                end
+            end
+            local container = panel or root
+            if container:FindFirstChild("JovizeiraOriginalBackground") then return end
+            pcall(function() container.ClipsDescendants = true end)
+            local holder = Instance.new("Frame")
+            holder.Name = "JovizeiraOriginalBackground"
+            holder.BackgroundTransparency = 1
+            holder.Size = UDim2.fromScale(1, 1)
+            holder.Position = UDim2.fromScale(0, 0)
+            holder.ZIndex = 0
+            holder.Active = false
+            holder.Selectable = false
+            holder.ClipsDescendants = true
+            holder.Parent = container
+            local corner = Instance.new("UICorner")
+            corner.CornerRadius = UDim.new(0, 8)
+            corner.Parent = holder
+            local img = Instance.new("ImageLabel")
+            img.Name = "JovizeiraOriginalImage"
+            img.Image = NEXUS_IMG
+            img.ImageTransparency = 0.55
+            img.ImageColor3 = Color3.fromRGB(255, 255, 255)
+            img.BackgroundTransparency = 1
+            img.Size = UDim2.fromScale(1, 1)
+            img.Position = UDim2.fromScale(0, 0)
+            img.ZIndex = 0
+            img.ScaleType = Enum.ScaleType.Fit
+            img.Active = false
+            img.Parent = holder
+            local grad = Instance.new("UIGradient")
+            grad.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.05),
+                NumberSequenceKeypoint.new(0.5, 0.35),
+                NumberSequenceKeypoint.new(1, 0.65),
+            })
+            grad.Rotation = 90
+            grad.Parent = img
+            table.insert(NexusBgs, holder)
+        end
+        local attempts = 0
+        while Alive() and attempts < 18 do
+            attempts += 1
+            for _, parent in ipairs(parents()) do
+                pcall(function()
+                    for _, gui in ipairs(parent:GetChildren()) do
+                        if IsWindUiGui(gui) then decorate(gui) end
+                    end
+                end)
+            end
+            task.wait(0.8)
+        end
+        NexusBgThread = nil
+    end)
+end
+
+-- [5] Anti-fling defensivo: limita apenas a velocidade extrema do proprio personagem.
+local AntiFlingEnabled = false
+local AntiFlingConnection = nil
+local function SetAntiFling(enabled)
+    AntiFlingEnabled = enabled and true or false
+    if AntiFlingConnection then
+        pcall(function() AntiFlingConnection:Disconnect() end)
+        AntiFlingConnection = nil
+    end
+    if AntiFlingEnabled then
+        AntiFlingConnection = RunService.Heartbeat:Connect(function()
+            if not Alive() then return end
+            local char = Player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if root and hum and hum.Health > 0 then
+                local velocity = root.AssemblyLinearVelocity
+                local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
+                if horizontal.Magnitude > 145 then
+                    pcall(function()
+                        root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
+                        if root.AssemblyAngularVelocity.Magnitude > 45 then
+                            root.AssemblyAngularVelocity = Vector3.zero
+                        end
+                    end)
+                end
+            end
+        end)
+    end
+    Log("Anti-fling local " .. (AntiFlingEnabled and "ativado" or "desativado"))
+    Notify({Title = "Anti-fling", Content = AntiFlingEnabled and "Protecao local ativada." or "Protecao desativada.", Duration = 3})
+end
+
 -- [4] Scanner NDS: leitura de objetos replicados, sem alterar o jogo
 local KEYWORDS = {
     GEAR = {"apple", "heal", "health", "medkit", "gear", "tool", "balloon",
@@ -255,10 +391,10 @@ local disasterNames = {
 
 local logs = {}
 local lastScan = {}
-local MAX_DESCENDANTS = 6500
+local MAX_DESCENDANTS = IS_MOBILE and 3500 or 6500
 local MAX_VISIBLE_RESULTS = 80
 
-local function Log(message)
+Log = function(message)
     local stamp = os.date("%H:%M:%S")
     table.insert(logs, 1, "[" .. stamp .. "] " .. tostring(message))
     while #logs > 80 do table.remove(logs) end
@@ -277,15 +413,16 @@ local function ContainsAny(text, category)
     return false
 end
 
-local function GetRoots()
-    local roots = {
-        Workspace,
-        ReplicatedStorage,
-        Player:FindFirstChildOfClass("Backpack"),
-        Player.Character,
-        PlayerGui,
-    }
-    return roots
+local function GetRoots(category)
+    -- Evita percorrer containers que nao ajudam na busca solicitada.
+    if category == "GEAR" then
+        return {Workspace}
+    elseif category == "VEHICLES" or category == "UNANCHORED" or category == "DISASTERS" then
+        return {Workspace}
+    elseif category == "REMOTES" then
+        return {ReplicatedStorage}
+    end
+    return {Workspace, PlayerGui}
 end
 
 local function GetObjectPosition(obj)
@@ -317,27 +454,31 @@ local function Scan(category, query)
             end
         end
     else
-        for _, root in ipairs(GetRoots()) do
-            if root then
-                local descendants = root:GetDescendants()
-                for _, obj in ipairs(descendants) do
-                    if examined >= MAX_DESCENDANTS then break end
+        local limitReached = false
+        for _, root in ipairs(GetRoots(category)) do
+            if root and not limitReached then
+                -- Percurso incremental: nao cria uma tabela gigante com GetDescendants().
+                local ok, initial = pcall(function() return root:GetChildren() end)
+                local stack = ok and initial or {}
+                while #stack > 0 and examined < MAX_DESCENDANTS do
+                    local obj = table.remove(stack)
                     examined += 1
-
-                    if not seen[obj] then
+                    if obj and not seen[obj] then
                         seen[obj] = true
                         local name = obj.Name or ""
                         local className = obj.ClassName or ""
-                        local searchText = string.lower(name .. " " .. className .. " " .. GetPath(obj))
+                        local searchText = string.lower(name .. " " .. className)
                         local matched = false
 
                         if category == "ALL" then
                             matched = query == "" or string.find(searchText, query, 1, true) ~= nil
                         elseif category == "GEAR" then
-                            matched = obj:IsA("Tool") or ContainsAny(name, "GEAR")
+                            matched = obj:IsA("Tool") and obj:IsDescendantOf(Workspace)
                         elseif category == "VEHICLES" then
-                            matched = ContainsAny(name, "VEHICLES")
-                                or (obj:IsA("Model") and ContainsAny(GetPath(obj), "VEHICLES"))
+                            if obj:IsA("Model") then
+                                matched = obj:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil
+                                    or obj:FindFirstChildWhichIsA("Seat", true) ~= nil
+                            end
                         elseif category == "DISASTERS" then
                             matched = ContainsAny(name, "DISASTERS")
                         elseif category == "UNANCHORED" then
@@ -354,6 +495,10 @@ local function Scan(category, query)
                             local detail = className
                             if obj:IsA("BasePart") then
                                 detail ..= " | Anchored=" .. tostring(obj.Anchored)
+                            elseif obj:IsA("Model") then
+                                local seat = obj:FindFirstChildWhichIsA("VehicleSeat", true)
+                                    or obj:FindFirstChildWhichIsA("Seat", true)
+                                if seat then detail ..= " | Banco=" .. seat.Name end
                             end
                             local pos = GetObjectPosition(obj)
                             if pos then detail ..= " | Pos=" .. pos end
@@ -362,17 +507,28 @@ local function Scan(category, query)
                                 class = className,
                                 path = GetPath(obj),
                                 detail = detail,
+                                instance = obj,
                             })
                         end
+
+                        local childOk, children = pcall(function() return obj:GetChildren() end)
+                        if childOk and children then
+                            for _, child in ipairs(children) do
+                                table.insert(stack, child)
+                            end
+                        end
                     end
+                end
+                if examined >= MAX_DESCENDANTS and #stack > 0 then
+                    limitReached = true
                 end
             end
         end
     end
 
     lastScan[category] = found
-    Log(string.format("Scanner %s: %d resultado(s), %d objetos examinados.",
-        category, #found, examined))
+    Log(string.format("Scanner %s: %d resultado(s), %d objetos examinados%s.",
+        category, #found, examined, examined >= MAX_DESCENDANTS and " (limite de seguranca)" or ""))
     return found, examined
 end
 
@@ -390,6 +546,125 @@ local function Summarize(found, examined)
     if #lines == 0 then lines[1] = "Nenhum resultado encontrado nesta area do cliente." end
     return string.format("Encontrados: %d | Examinados: %d\n\n%s",
         #found, examined or 0, table.concat(lines, "\n\n"))
+end
+
+-- Assistencias locais: caminhar ate alvos replicados e equipar Tools proprias.
+local function GetRootPart()
+    local char = Player.Character
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local ActiveMoveConnection = nil
+local ActiveMoveTarget = nil
+
+local function GetTargetPart(obj, category)
+    if not obj or not obj.Parent then return nil end
+    if category == "VEHICLES" and obj:IsA("Model") then
+        -- Prioriza o banco dirigivel em vez de uma peca aleatoria do carro.
+        local seat = obj:FindFirstChildWhichIsA("VehicleSeat", true)
+            or obj:FindFirstChildWhichIsA("Seat", true)
+        if seat then return seat end
+    end
+    if obj:IsA("BasePart") then return obj end
+    if obj:IsA("Tool") then
+        return obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart", true)
+    end
+    if obj:IsA("Model") then
+        return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return obj:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function FindNearestResult(category)
+    local root = GetRootPart()
+    if not root then return nil end
+    local cached = lastScan[category]
+    if not cached or #cached == 0 then
+        Scan(category, "")
+        cached = lastScan[category] or {}
+    end
+    local best, bestDistance
+    for _, item in ipairs(cached) do
+        local obj = item.instance
+        if obj and obj.Parent and obj:IsDescendantOf(Workspace) then
+            local part = GetTargetPart(obj, category)
+            if part and part:IsDescendantOf(Workspace) then
+                local distance = (root.Position - part.Position).Magnitude
+                if not bestDistance or distance < bestDistance then
+                    best, bestDistance = {object = obj, part = part, category = category}, distance
+                end
+            end
+        end
+    end
+    return best, bestDistance
+end
+
+local function CancelWalk()
+    if ActiveMoveConnection then
+        pcall(function() ActiveMoveConnection:Disconnect() end)
+        ActiveMoveConnection = nil
+    end
+    ActiveMoveTarget = nil
+end
+
+local function WalkToTarget(target, label)
+    local char = Player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root or hum.Health <= 0 or not target or not target.part or not target.part.Parent then
+        return false, "Nenhum alvo fisico valido. Tente atualizar a busca."
+    end
+
+    CancelWalk()
+    local destination = target.part.Position
+    if target.category == "VEHICLES" then
+        -- Aproxima pelo lado do banco; nao tenta mover o veiculo nem forcar entrada.
+        destination = target.part.Position - target.part.CFrame.LookVector * 5
+    elseif target.category == "GEAR" then
+        -- Chega perto do Handle para permitir a coleta por toque normal do Roblox.
+        destination = target.part.Position + Vector3.new(0, 1.5, 0)
+    end
+
+    ActiveMoveTarget = target.object
+    local targetName = tostring(label or target.object.Name)
+    ActiveMoveConnection = hum.MoveToFinished:Connect(function(reached)
+        if ActiveMoveTarget ~= target.object then return end
+        CancelWalk()
+        if reached then
+            Log("Aproximacao concluida: " .. targetName)
+            Notify({Title = "JOVIZEIRA AI", Content = "Chegou perto de " .. targetName .. ".", Duration = 3})
+        else
+            Log("Aproximacao interrompida ou bloqueada: " .. targetName)
+            Notify({Title = "JOVIZEIRA AI", Content = "Nao consegui chegar ate " .. targetName .. ". Pode haver obstaculo.", Duration = 4})
+        end
+    end)
+    hum:MoveTo(destination)
+    Log("Aproximacao iniciada: " .. targetName)
+    return true, "Indo ate " .. targetName .. ". A coleta/entrada depende da interacao normal do jogo."
+end
+
+local function EquipFirstOwnedTool()
+    local char = Player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    if not hum or not backpack then return false, "Personagem ou mochila indisponivel." end
+
+    for _, tool in ipairs(char:GetChildren()) do
+        if tool:IsA("Tool") then
+            return true, "Ja esta equipada: " .. tool.Name
+        end
+    end
+    for _, tool in ipairs(backpack:GetChildren()) do
+        if tool:IsA("Tool") then
+            local ok, err = pcall(function() hum:EquipTool(tool) end)
+            if ok then
+                Log("Tool equipada: " .. tool.Name)
+                return true, "Equipando: " .. tool.Name
+            end
+            Log("Falha ao equipar " .. tool.Name .. ": " .. tostring(err))
+        end
+    end
+    return false, "Nenhuma Tool na mochila. Primeiro encontre e colete uma no mapa."
 end
 
 -- [5] Janela principal NDS
@@ -419,6 +694,7 @@ local function BuildHub()
         HasOutline = false,
         Resizable = true,
     })
+    ApplyJovizeiraBackground()
 
     AddTag(MainWindow, {Title = "JOVIZEIRA AI", Color = Color3.fromRGB(80, 165, 255), Radius = 6})
     AddTag(MainWindow, {Title = "NATURAL DISASTER SURVIVAL", Color = Color3.fromRGB(150, 180, 220), Radius = 6})
@@ -446,9 +722,22 @@ local function BuildHub()
             pcall(function()
                 ping = math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue())
             end)
+            local toolCount = 0
+            local backpack = Player:FindFirstChildOfClass("Backpack")
+            if backpack then
+                for _, item in ipairs(backpack:GetChildren()) do
+                    if item:IsA("Tool") then toolCount += 1 end
+                end
+            end
+            if char then
+                for _, item in ipairs(char:GetChildren()) do
+                    if item:IsA("Tool") then toolCount += 1 end
+                end
+            end
             SetParagraph(statusParagraph, "Status do jogador",
-                "Vida: " .. hp .. "\nRodada: " .. roundState ..
-                "\nPing: " .. ping .. " ms\nFPS: " .. math.floor(1 / math.max(RunService.Heartbeat:Wait(), 0.001)))
+                "Vida: " .. hp .. "\nTools no inventario: " .. toolCount ..
+                "\nRodada: " .. roundState .. "\nPing: " .. ping .. " ms" ..
+                "\nFPS aprox.: " .. math.floor(1 / math.max(RunService.Heartbeat:Wait(), 0.001)))
         end,
     })
 
@@ -459,7 +748,7 @@ local function BuildHub()
         local queryValue = ""
         AddInput(tab, {
             Title = "Filtro opcional",
-            Desc = "Filtra por nome, classe ou caminho.",
+            Desc = "Filtra por nome ou classe.",
             Value = "",
             Placeholder = "Ex.: apple, car, tsunami",
             Callback = function(value) queryValue = tostring(value or "") end,
@@ -481,11 +770,69 @@ local function BuildHub()
                 SetParagraph(output, "Resultados (" .. #found .. ")", Summarize(found, examined))
             end,
         })
+        if category == "GEAR" then
+            AddButton(tab, {
+                Title = "Ir ate a Tool mais proxima no mapa",
+                Desc = "Procura a ferramenta fisica mais proxima e caminha ate ela.",
+                Callback = function()
+                    Scan("GEAR", "")
+                    local target, distance = FindNearestResult("GEAR")
+                    local ok, message = WalkToTarget(target, target and target.object.Name)
+                    if ok and distance then message ..= string.format(" (%.0f studs).", distance) end
+                    SetParagraph(output, ok and "Assistencia de coleta" or "Nenhum alvo utilizavel", message)
+                    Notify({Title = "JOVIZEIRA AI", Content = message, Duration = 4})
+                end,
+            })
+            AddButton(tab, {
+                Title = "Parar aproximacao",
+                Desc = "Interrompe a caminhada automatica ate o item.",
+                Callback = function()
+                    CancelWalk()
+                    local char = Player.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if hum then hum:MoveTo(char:GetPivot().Position) end
+                    SetParagraph(output, "Movimento", "Aproximacao cancelada.")
+                end,
+            })
+            AddButton(tab, {
+                Title = "Equipar Tool da mochila",
+                Desc = "Equipa uma ferramenta que ja pertence ao seu inventario.",
+                Callback = function()
+                    local ok, message = EquipFirstOwnedTool()
+                    SetParagraph(output, ok and "Inventario" or "Sem ferramentas", message)
+                    Notify({Title = "JOVIZEIRA AI", Content = message, Duration = 4})
+                end,
+            })
+        elseif category == "VEHICLES" then
+            AddButton(tab, {
+                Title = "Ir ate o carro mais proximo",
+                Desc = "Localiza um veiculo replicado e caminha ate ele para voce tentar entrar.",
+                Callback = function()
+                    Scan("VEHICLES", "")
+                    local target, distance = FindNearestResult("VEHICLES")
+                    local ok, message = WalkToTarget(target, target and target.object.Name)
+                    if ok and distance then message ..= string.format(" (%.0f studs).", distance) end
+                    SetParagraph(output, ok and "Aproximando do veiculo" or "Veiculo nao localizado", message)
+                    Notify({Title = "JOVIZEIRA AI", Content = message, Duration = 4})
+                end,
+            })
+            AddButton(tab, {
+                Title = "Parar aproximacao",
+                Desc = "Interrompe a caminhada ate o veiculo.",
+                Callback = function()
+                    CancelWalk()
+                    local char = Player.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if hum then hum:MoveTo(char:GetPivot().Position) end
+                    SetParagraph(output, "Movimento", "Aproximacao cancelada.")
+                end,
+            })
+        end
         return tab
     end
 
     AddScannerTab("Gear / Cura", "GEAR", "Ferramentas, itens e possiveis itens de cura")
-    AddScannerTab("Veiculos", "VEHICLES", "Busca por modelos e nomes relacionados a veiculos")
+    AddScannerTab("Veiculos", "VEHICLES", "Busca veiculos com banco de motorista replicado ao cliente")
     AddScannerTab("Desastres", "DISASTERS", "Nomes e objetos relacionados a desastres")
     AddScannerTab("Objetos", "UNANCHORED", "Partes fisicas nao ancoradas")
     AddScannerTab("Remotes", "REMOTES", "Inventario de remotes (nao sao invocados)")
@@ -547,6 +894,9 @@ local function BuildHub()
             elseif command:find("carro", 1, true) or command:find("veiculo", 1, true)
                 or command:find("veículo", 1, true) then
                 category, query, title = "VEHICLES", "", "Busca de veiculos"
+            elseif command:find("tool", 1, true) or command:find("ferramenta", 1, true)
+                or command:find("item", 1, true) then
+                category, query, title = "GEAR", "", "Busca de ferramentas e itens"
             elseif command:find("tsunami", 1, true) or command:find("tornado", 1, true)
                 or command:find("terremoto", 1, true) or command:find("raio", 1, true) then
                 category, query, title = "DISASTERS", "", "Busca de desastres"
@@ -572,7 +922,17 @@ local function BuildHub()
             end
 
             local found, examined = Scan(category, query)
-            SetParagraph(commandOutput, title .. " (" .. #found .. ")", Summarize(found, examined))
+            local summary = Summarize(found, examined)
+            local wantsApproach = command:find("traz", 1, true) or command:find("buscar", 1, true)
+                or command:find("pegar", 1, true) or command:find("ir ate", 1, true)
+                or command:find("ir até", 1, true)
+            if wantsApproach and (category == "GEAR" or category == "VEHICLES") then
+                local target, distance = FindNearestResult(category)
+                local moved, message = WalkToTarget(target, target and target.object.Name)
+                if moved and distance then message ..= string.format(" Distancia: %.0f studs.", distance) end
+                summary ..= "\n\n" .. message
+            end
+            SetParagraph(commandOutput, title .. " (" .. #found .. ")", summary)
         end,
     })
 
@@ -601,6 +961,17 @@ local function BuildHub()
             "Nao dispara RemoteEvents/RemoteFunctions, nao altera vida, nao cria itens e nao move veiculos.\n" ..
             "Resultados dependem do que o servidor replicou ao cliente.",
     })
+    local antiFlingButton
+    antiFlingButton = AddButton(SettingsTab, {
+        Title = "Alternar Anti-fling: " .. (AntiFlingEnabled and "ON" or "OFF"),
+        Desc = "Reduz impulsos horizontais extremos sem zerar sua velocidade de queda.",
+        Callback = function()
+            SetAntiFling(not AntiFlingEnabled)
+            pcall(function()
+                antiFlingButton:SetTitle("Alternar Anti-fling: " .. (AntiFlingEnabled and "ON" or "OFF"))
+            end)
+        end,
+    })
     AddButton(SettingsTab, {
         Title = "Resetar Key",
         Desc = "Apaga a key salva e volta para a tela de autenticacao.",
@@ -621,8 +992,8 @@ local function BuildHub()
         end,
     })
 
-    Log("JOVIZEIRA AI v2.0 carregado no cliente.")
-    Notify({Title = "JOVIZEIRA AI", Content = "Scanner NDS pronto.", Duration = 4})
+    Log("JOVIZEIRA AI v6.0 carregado no cliente.")
+    Notify({Title = "JOVIZEIRA AI", Content = "Scanner otimizado, busca de carros e assistencia de Tools prontos.", Duration = 4})
 end
 
 -- [6] Tela de Key reutilizada/adaptada da Source
@@ -716,6 +1087,7 @@ _G.JovizeiraExpire = function()
     if Expiring then return end
     Expiring = true
     TimerStop = true
+    CancelWalk()
     DisconnectAll()
     pcall(function() if MainWindow then MainWindow:Destroy() end end)
     MainWindow = nil
@@ -732,6 +1104,9 @@ end
 _G.JovizeiraCleanup = function()
     _G.JovizeiraRunId = nil
     TimerStop = true
+    if AntiFlingConnection then pcall(function() AntiFlingConnection:Disconnect() end); AntiFlingConnection = nil end
+    CancelWalk()
+    if NexusBgThread then pcall(task.cancel, NexusBgThread); NexusBgThread = nil end
     DisconnectAll()
     pcall(function() if MainWindow then MainWindow:Destroy() end end)
     pcall(function() if KeyWindow then KeyWindow:Destroy() end end)
